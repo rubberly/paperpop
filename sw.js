@@ -1,6 +1,6 @@
 // Network-first service worker so the app opens offline after the first visit.
-const CACHE = 'paperpop-v5';
-const CORE = ['./', 'index.html', 'style.css?v=5', 'js/main.js?v=5', 'js/hand.js', 'js/db.js', 'js/cutout.js', 'js/viewer.js', 'js/paper.js', 'icon.svg', 'icon-192.png', 'manifest.webmanifest'];
+const CACHE = 'paperpop-v6';
+const CORE = ['./', 'index.html', 'style.css?v=6', 'js/main.js?v=6', 'js/words.js', 'js/hand.js', 'js/db.js', 'js/cutout.js', 'js/viewer.js', 'js/paper.js', 'icon.svg', 'icon-192.png', 'manifest.webmanifest'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
 });

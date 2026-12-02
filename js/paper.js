@@ -2,6 +2,9 @@
 // Pages never run out and are saved on this device.
 import { db } from './db.js';
 import { HandPen } from './hand.js';
+import { recognize } from './words.js';
+
+const FONT = "'Caveat', 'Segoe Print', 'Bradley Hand', cursive";
 
 export const PW = 1000, PH = 1294; // US-letter-ish page in page pixels
 
@@ -165,6 +168,8 @@ export class InfinitePaper {
     this.active = null;
     this.frameNo = 0;
     this.facing = 'environment';
+    this.inkMode = 'words'; // 'words' = turn handwriting into neat text, 'draw' = keep ink as drawn
+    this.pending = [];      // strokes waiting to be read as a word
     this.sheet = 'virtual'; // 'virtual' = built-in blank sheet, 'real' = track a real sheet of paper
     this.mirror = false;
 
@@ -198,6 +203,7 @@ export class InfinitePaper {
   // ----- pages -----
   async loadPage(n) {
     this.n = Math.max(1, n);
+    this.pending = []; clearTimeout(this.wordT);
     const rec = await db.get('pages', this.n);
     this.strokes = rec ? rec.strokes : [];
     this.renderInk();
@@ -226,12 +232,91 @@ export class InfinitePaper {
     const last = all.reduce((m, p) => Math.max(m, p.n), 0);
     return this.loadPage(Math.max(last + 1, this.strokes.length ? this.n + 1 : this.n));
   }
-  undo() { if (this.strokes.pop()) { this.renderInk(); this.savePage(); } }
-  clear() { this.strokes = []; this.renderInk(); this.savePage(); }
+  undo() {
+    const last = this.strokes.pop();
+    if (!last) return;
+    if (last.text && last.orig) this.strokes.push(...last.orig.map(o => ({ ...o, raw: true })));
+    this.pending = this.pending.filter(p => this.strokes.includes(p));
+    this.renderInk(); this.savePage();
+  }
+
+  // ----- handwriting -> neat words -----
+  setInkMode(m) {
+    this.inkMode = m;
+    if (m !== 'words') { clearTimeout(this.wordT); this.pending = []; }
+  }
+
+  strokeDone(st) {
+    this.strokes.push(st);
+    if (this.inkMode === 'words' && !st.erase) {
+      this.pending.push(st);
+      this.scheduleRead();
+    }
+    this.savePage();
+  }
+
+  scheduleRead() {
+    clearTimeout(this.wordT);
+    this.wordT = setTimeout(() => this.readPending(), 1100);
+  }
+
+  async readPending() {
+    if (this.active) { this.scheduleRead(); return; } // still writing
+    const group = this.pending.filter(p => this.strokes.includes(p));
+    this.pending = [];
+    if (!group.length) return;
+    let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    for (const st of group) for (const [x, y] of st.pts) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    const bw = maxX - minX, bh = maxY - minY;
+    if (bw < 12 && bh < 12) return; // a dot, leave it
+    const page = this.n;
+    this.flash('Reading…');
+    const text = await recognize(group, PW, PH);
+    if (page !== this.n) return;
+    if (!text) { this.flash(navigator.onLine ? "Couldn't read that — kept your ink" : 'Offline — kept your ink'); return; }
+    await document.fonts.load(`64px ${FONT}`).catch(() => {});
+    // size the text so it fills about the same box you wrote in
+    const m = this.ictx; m.save();
+    m.font = `100px ${FONT}`;
+    const tw = m.measureText(text).width || 100;
+    m.restore();
+    let size = Math.min(bh * 1.15, bw / tw * 100 * 1.08);
+    size = Math.max(26, Math.min(220, size));
+    const first = this.strokes.indexOf(group[0]);
+    const item = { text, x: minX, y: (minY + maxY) / 2 + size * 0.3, size: Math.round(size), color: group[0].color, orig: group };
+    this.strokes = this.strokes.filter(st => !group.includes(st));
+    this.strokes.splice(Math.max(0, Math.min(first, this.strokes.length)), 0, item);
+    this.renderInk(); this.savePage();
+    this.flash(`“${text}”`);
+  }
+
+  flash(msg) {
+    if (!this.flashEl) {
+      this.flashEl = document.createElement('div');
+      this.flashEl.className = 'word-flash';
+      this.el.appendChild(this.flashEl);
+    }
+    this.flashEl.textContent = msg;
+    this.flashEl.classList.add('on');
+    clearTimeout(this.flashT);
+    this.flashT = setTimeout(() => this.flashEl.classList.remove('on'), msg === 'Reading…' ? 6000 : 1600);
+  }
+  clear() { this.strokes = []; this.pending = []; this.renderInk(); this.savePage(); }
   setBg(bg) { this.bg = bg; this.composite(); this.saveMeta(); }
 
   // ----- rendering -----
   drawStroke(ctx, s, from = 0) {
+    if (s.text) {
+      ctx.save();
+      ctx.fillStyle = s.color;
+      ctx.font = `${s.size}px ${FONT}`;
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(s.text, s.x, s.y);
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over';
     ctx.strokeStyle = s.color; ctx.fillStyle = s.color;
@@ -478,6 +563,7 @@ export class InfinitePaper {
   // Strokes driven by hand tracking (screen coordinates)
   beginStroke(sx, sy) {
     if (this.active || !this.Hinv) return;
+    clearTimeout(this.wordT);
     const erase = this.tool === 'eraser';
     this.active = { id: 'hand', s: { color: this.color, size: erase ? this.size * 4 : this.size, erase, pts: [this.toPageXY(sx, sy)] } };
     this.drawStroke(this.ictx, this.active.s);
@@ -496,8 +582,7 @@ export class InfinitePaper {
     const a = this.active;
     if (!a || a.id !== 'hand') return;
     this.active = null;
-    this.strokes.push(a.s);
-    this.savePage();
+    this.strokeDone(a.s);
   }
 
   bindPointer() {
@@ -505,6 +590,7 @@ export class InfinitePaper {
     L.addEventListener('pointerdown', e => {
       if (this.active || !this.Hinv || this.mode === 'off') return;
       L.setPointerCapture(e.pointerId);
+      clearTimeout(this.wordT);
       const erase = this.tool === 'eraser';
       this.active = { id: e.pointerId, s: { color: this.color, size: erase ? this.size * 4 : this.size, erase, pts: [this.toPage(e)] } };
       this.drawStroke(this.ictx, this.active.s);
@@ -527,8 +613,7 @@ export class InfinitePaper {
       const a = this.active;
       if (!a || a.id !== e.pointerId) return;
       this.active = null;
-      this.strokes.push(a.s);
-      this.savePage();
+      this.strokeDone(a.s);
     };
     L.addEventListener('pointerup', end);
     L.addEventListener('pointercancel', end);

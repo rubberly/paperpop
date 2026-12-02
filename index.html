@@ -9,7 +9,10 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&display=swap">
+<link rel="stylesheet" href="style.css?v=6">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -149,7 +152,7 @@
         <div class="intro-card">
           <p class="kicker">Infinite paper</p>
           <h2>A blank page, anywhere.</h2>
-          <p>Point your camera at a table, desk or even your lap. PaperPop puts a <b>blank sheet of paper</b> there for you. Hold your hand over it and <b>pinch your thumb and finger together</b>, like you're holding a pen, to write. A glowing wireframe of your hand shows exactly where you're writing. When the page is full, flip to a new one. Pages never run out and stay saved on this device.</p>
+          <p>Point your camera at a table, desk or even your lap. PaperPop puts a <b>blank sheet of paper</b> there for you. Hold your hand over it and <b>pinch your thumb and finger together</b>, like you're holding a pen, to write. A glowing wireframe of your hand shows exactly where you're writing. Just write normally: when you pause after a word, PaperPop reads it and turns it into neat handwriting. Switch to <b>Drawing</b> for pictures. When the page is full, flip to a new one. Pages never run out and stay saved on this device.</p>
           <div class="cta">
             <button class="btn primary big" id="paperCam" type="button">Start writing</button>
             <button class="btn big" id="paperReal" type="button">Use a real sheet of paper</button>
@@ -194,6 +197,10 @@
           <option value="grid">Grid</option>
           <option value="dots">Dots</option>
         </select>
+        <select id="inkMode" aria-label="What you write" title="Neat words: pause after a word and it turns into clean text">
+          <option value="words">Aa Neat words</option>
+          <option value="draw">🎨 Drawing</option>
+        </select>
         <select id="sheetMode" aria-label="Paper">
           <option value="virtual">📄 Built-in sheet</option>
           <option value="real">🧻 Real paper</option>
@@ -233,6 +240,6 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script type="module" src="js/main.js?v=5"></script>
+<script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>

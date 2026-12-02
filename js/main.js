@@ -284,6 +284,12 @@ $('#toolClear').addEventListener('click', () => {
   else { clearArmed = Date.now(); toast('Tap the bin again to clear this page', 2500); }
 });
 $('#pageBg').addEventListener('change', e => paper.setBg(e.target.value));
+$('#inkMode').addEventListener('change', e => {
+  paper.setInkMode(e.target.value);
+  try { localStorage.setItem('paperpop.ink', e.target.value); } catch (err) { /* ignore */ }
+  toast(e.target.value === 'words' ? 'Neat words: write a word, pause, and it turns into clean text' : 'Drawing: your ink stays exactly as drawn', 2600);
+});
+try { const im = localStorage.getItem('paperpop.ink'); if (im) { $('#inkMode').value = im; paper.setInkMode(im); } } catch (err) { /* ignore */ }
 $('#handMode').addEventListener('change', e => {
   paper.setHandMode(e.target.value);
   try { localStorage.setItem('paperpop.hand', e.target.value); } catch (err) { /* ignore */ }
