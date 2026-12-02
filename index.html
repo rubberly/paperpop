@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PaperPop</title>
+<meta name="description" content="Snap a photo of a drawing or handwriting and pop it into 3D and AR. Point at any blank sheet for infinite paper.">
+<meta name="theme-color" content="#17140f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css?v=1">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" aria-label="PaperPop home">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 5h14l6 6v16H6z" fill="#fbf8f1"/><path d="M20 5v6h6" fill="#e9e1cf"/><path d="M11 22c2-6 4-9 6-9s1 4 4 3" stroke="#ff5b3a" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="23" cy="8" r="0" /></svg>
+    <span>PaperPop</span>
+  </a>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="pop" aria-selected="true">Pop<span class="long"> to 3D</span></button>
+    <button role="tab" data-tab="paper" aria-selected="false"><span class="long">Infinite paper</span><span class="short">Paper</span></button>
+    <button role="tab" data-tab="gallery" aria-selected="false">Gallery</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ POP TO 3D ============ -->
+  <section id="tab-pop" class="tab">
+    <div id="popStart" class="start">
+      <div class="start-copy">
+        <p class="kicker">Paper → 3D → your room</p>
+        <h1>Draw it on paper.<br><em>Hold it in the air.</em></h1>
+        <p class="lede">Snap a photo of a drawing or some writing. PaperPop cuts it off the page, gives it thickness, and lets you spin it in 3D or stand it on your desk in AR.</p>
+        <div class="cta">
+          <label class="btn primary big">
+            <input type="file" accept="image/*" capture="environment" id="camInput" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            Take a photo
+          </label>
+          <label class="btn big">
+            <input type="file" accept="image/*" id="fileInput" hidden>
+            Upload image
+          </label>
+          <button class="btn ghost big" id="sampleBtn" type="button">Try a sample</button>
+        </div>
+        <ul class="tips">
+          <li><b>Dark pen or marker</b> on plain paper works best</li>
+          <li><b>Shoot straight down</b> in even light</li>
+          <li>Outlines get <b>filled in</b> so drawings become solid objects</li>
+        </ul>
+      </div>
+      <div class="start-art" aria-hidden="true">
+        <div class="sheet"><div class="doodle"></div></div>
+        <div class="pop"></div>
+      </div>
+    </div>
+
+    <div id="popWork" class="work" hidden>
+      <div id="popStage" class="stage">
+        <video id="popVideo" playsinline muted hidden></video>
+        <canvas id="popCanvas"></canvas>
+        <div id="popBusy" class="busy" hidden><span></span>Cutting it out…</div>
+        <div class="stage-hint" id="popHint">Drag to spin · pinch to zoom</div>
+        <div class="stage-actions">
+          <button id="arBtn" class="btn primary" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+            <span>View in AR</span>
+          </button>
+          <button id="camViewBtn" class="btn glass" type="button">Camera view</button>
+        </div>
+        <a id="quickLook" rel="ar" href="#" hidden><img alt="" src="icon-192.png"></a>
+      </div>
+
+      <aside class="panel" aria-label="Adjust">
+        <div class="panel-head">
+          <img id="cutPreview" alt="Cut-out preview">
+          <div>
+            <h2>Your pop</h2>
+            <p class="muted" id="cutInfo">Tweak it until it looks right.</p>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Pick up faint lines <output id="sensOut"></output></span>
+          <input type="range" id="sens" min="0" max="1" step="0.01" value="0.5">
+        </label>
+        <label class="field">
+          <span>Thickness <output id="thickOut"></output></span>
+          <input type="range" id="thick" min="0" max="0.12" step="0.005" value="0.04">
+        </label>
+        <label class="field">
+          <span>AR size <output id="arSizeOut"></output></span>
+          <input type="range" id="arSize" min="0.1" max="1.5" step="0.05" value="0.3">
+        </label>
+
+        <div class="field">
+          <span>Colour</span>
+          <div class="seg" id="colorMode" role="radiogroup">
+            <button data-v="original" aria-pressed="true" type="button">Original</button>
+            <button data-v="solid" aria-pressed="false" type="button">Solid</button>
+            <button data-v="rainbow" aria-pressed="false" type="button">Rainbow</button>
+            <input type="color" id="solidColor" value="#2b59ff" aria-label="Solid colour">
+          </div>
+        </div>
+
+        <div class="toggles">
+          <label class="switch"><input type="checkbox" id="fill" checked><i></i>Fill inside shapes</label>
+          <label class="switch"><input type="checkbox" id="border" checked><i></i>Sticker outline</label>
+          <label class="switch"><input type="checkbox" id="spin"><i></i>Spin</label>
+        </div>
+
+        <div class="downloads">
+          <button class="btn small" id="dlPng" type="button">Save PNG</button>
+          <button class="btn small" id="dlGlb" type="button">Save 3D (.glb)</button>
+          <button class="btn small" id="dlUsdz" type="button">Save .usdz</button>
+        </div>
+        <div class="again">
+          <label class="btn small primary"><input type="file" accept="image/*" capture="environment" id="camInput2" hidden>New photo</label>
+          <label class="btn small"><input type="file" accept="image/*" id="fileInput2" hidden>Upload</label>
+        </div>
+      </aside>
+    </div>
+
+    <!-- shown on top of the camera during a WebXR session -->
+    <div id="arOverlay" class="ar-overlay" hidden>
+      <div class="ar-msg" id="arMsg">Move your phone slowly to find a surface, then tap to place</div>
+      <button class="btn glass" id="arExit" type="button">Done</button>
+    </div>
+  </section>
+
+  <!-- ============ INFINITE PAPER ============ -->
+  <section id="tab-paper" class="tab" hidden>
+    <div id="paperView" class="paperview">
+      <video id="paperVideo" playsinline muted></video>
+      <canvas id="pageCanvas"></canvas>
+      <svg id="quadOutline" aria-hidden="true"><polygon points=""/></svg>
+      <div id="drawLayer" aria-label="Drawing surface"></div>
+      <div id="paperStatus" class="status" hidden></div>
+
+      <div id="paperIntro" class="intro">
+        <div class="intro-card">
+          <p class="kicker">Infinite paper</p>
+          <h2>One sheet. Endless pages.</h2>
+          <p>Put any blank sheet of paper in front of you and point your camera at it. PaperPop finds the page and lets you write on it through your screen. Flip to a fresh page whenever you want — they never run out and stay saved on this device.</p>
+          <div class="cta">
+            <button class="btn primary big" id="paperCam" type="button">Use my camera</button>
+            <button class="btn big" id="paperFlat" type="button">No paper? Draw on screen</button>
+          </div>
+          <p class="muted small">Your camera feed never leaves your phone.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="toolbar" id="paperTools">
+      <div class="pages">
+        <button class="icon" id="pgPrev" type="button" aria-label="Previous page">‹</button>
+        <button class="pageno" id="pgList" type="button"><b id="pgNum">Page 1</b><small>of ∞</small></button>
+        <button class="icon" id="pgNext" type="button" aria-label="Next page">›</button>
+        <button class="btn small" id="pgNew" type="button">+ New page</button>
+      </div>
+      <div class="tools">
+        <div class="swatches" id="swatches">
+          <button style="--c:#1b1b1f" aria-pressed="true" aria-label="Black" type="button"></button>
+          <button style="--c:#2b59ff" aria-pressed="false" aria-label="Blue" type="button"></button>
+          <button style="--c:#ff4b2b" aria-pressed="false" aria-label="Red" type="button"></button>
+          <button style="--c:#13a86b" aria-pressed="false" aria-label="Green" type="button"></button>
+          <button style="--c:#ffb000" aria-pressed="false" aria-label="Yellow" type="button"></button>
+          <button style="--c:#a64bff" aria-pressed="false" aria-label="Purple" type="button"></button>
+        </div>
+        <input type="range" id="penSize" min="2" max="30" step="1" value="6" aria-label="Pen size">
+        <button class="icon" id="toolEraser" type="button" aria-pressed="false" aria-label="Eraser" title="Eraser">
+          <svg viewBox="0 0 24 24"><path d="m4 15 9-9 7 7-6 6H8zM9 19h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="icon" id="toolUndo" type="button" aria-label="Undo" title="Undo">
+          <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 0 10h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="icon" id="toolClear" type="button" aria-label="Clear page" title="Clear page">
+          <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div class="modes">
+        <select id="pageBg" aria-label="Page style">
+          <option value="blank">Blank</option>
+          <option value="lines">Lined</option>
+          <option value="grid">Grid</option>
+          <option value="dots">Dots</option>
+        </select>
+        <button class="btn small" id="lockBtn" type="button" aria-pressed="false">Lock page</button>
+        <button class="btn small" id="switchMode" type="button">Draw on screen</button>
+        <button class="btn small primary" id="popPage" type="button">Pop to 3D</button>
+      </div>
+    </div>
+
+    <div id="pageSheet" class="sheet-modal" hidden>
+      <div class="sheet-card">
+        <div class="sheet-head"><h2>Your pages</h2><button class="icon" id="pageSheetClose" type="button" aria-label="Close">✕</button></div>
+        <div class="page-grid" id="pageGrid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ GALLERY ============ -->
+  <section id="tab-gallery" class="tab" hidden>
+    <div class="gallery-wrap">
+      <h2>Gallery</h2>
+      <p class="muted">Everything you pop is saved here, on this device only.</p>
+      <div class="gallery" id="gallery"></div>
+      <p class="empty" id="galleryEmpty" hidden>Nothing here yet — pop a drawing first.</p>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="js/main.js?v=1"></script>
+</body>
+</html>
