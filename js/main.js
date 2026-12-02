@@ -266,6 +266,16 @@ $('#toolClear').addEventListener('click', () => {
   else { clearArmed = Date.now(); toast('Tap the bin again to clear this page', 2500); }
 });
 $('#pageBg').addEventListener('change', e => paper.setBg(e.target.value));
+$('#handMode').addEventListener('change', e => {
+  paper.setHandMode(e.target.value);
+  try { localStorage.setItem('paperpop.hand', e.target.value); } catch (err) { /* ignore */ }
+});
+try { const hm = localStorage.getItem('paperpop.hand'); if (hm) { $('#handMode').value = hm; paper.hand.mode = hm; } } catch (err) { /* ignore */ }
+$('#flipCam').addEventListener('click', async () => {
+  $('#paperIntro').hidden = true;
+  if (paper.mode !== 'camera') { const ok = await paper.startCamera(); $('#switchMode').textContent = ok ? 'Draw on screen' : 'Use camera'; return; }
+  await paper.flipCamera();
+});
 $('#lockBtn').addEventListener('click', e => {
   if (paper.mode !== 'camera') { toast('Lock is for camera mode.'); return; }
   paper.setLocked(!paper.locked);
@@ -344,3 +354,4 @@ syncControls();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+window.__pp = { paper, viewer };

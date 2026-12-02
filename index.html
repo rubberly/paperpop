@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -140,6 +140,7 @@
     <div id="paperView" class="paperview">
       <video id="paperVideo" playsinline muted></video>
       <canvas id="pageCanvas"></canvas>
+      <canvas id="handCanvas" aria-hidden="true"></canvas>
       <svg id="quadOutline" aria-hidden="true"><polygon points=""/></svg>
       <div id="drawLayer" aria-label="Drawing surface"></div>
       <div id="paperStatus" class="status" hidden></div>
@@ -148,7 +149,7 @@
         <div class="intro-card">
           <p class="kicker">Infinite paper</p>
           <h2>One sheet. Endless pages.</h2>
-          <p>Put any blank sheet of paper in front of you and point your camera at it. PaperPop finds the page and lets you write on it through your screen. Flip to a fresh page whenever you want — they never run out and stay saved on this device.</p>
+          <p>Put any blank sheet of paper on a table and hold or prop your phone above it, camera pointing down. PaperPop finds the page. Then <b>write with your hand</b>: pinch your thumb and finger together like you're holding a pen and move over the paper. Your hand shows up <i>in front</i> of the ink, like real writing. You can also just draw on the screen. Flip to a fresh page whenever you want. Pages never run out and stay saved on this device.</p>
           <div class="cta">
             <button class="btn primary big" id="paperCam" type="button">Use my camera</button>
             <button class="btn big" id="paperFlat" type="button">No paper? Draw on screen</button>
@@ -192,7 +193,15 @@
           <option value="grid">Grid</option>
           <option value="dots">Dots</option>
         </select>
+        <select id="handMode" aria-label="Write with your hand">
+          <option value="pinch">✋ Pinch to write</option>
+          <option value="point">☝️ Point to write</option>
+          <option value="off">Hand off</option>
+        </select>
         <button class="btn small" id="lockBtn" type="button" aria-pressed="false">Lock page</button>
+        <button class="icon" id="flipCam" type="button" aria-label="Switch camera" title="Switch camera">
+          <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4zM9 13a3 3 0 0 1 5-2l1 1M15 13a3 3 0 0 1-5 2l-1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        </button>
         <button class="btn small" id="switchMode" type="button">Draw on screen</button>
         <button class="btn small primary" id="popPage" type="button">Pop to 3D</button>
       </div>
@@ -219,6 +228,6 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script type="module" src="js/main.js?v=1"></script>
+<script type="module" src="js/main.js?v=2"></script>
 </body>
 </html>

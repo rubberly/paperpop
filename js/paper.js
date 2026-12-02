@@ -1,6 +1,7 @@
 // Infinite Paper: point your camera at any blank sheet and draw on it through your screen.
 // Pages never run out and are saved on this device.
 import { db } from './db.js';
+import { HandPen } from './hand.js';
 
 export const PW = 1000, PH = 1294; // US-letter-ish page in page pixels
 
@@ -163,7 +164,9 @@ export class InfinitePaper {
     this.lost = 0;
     this.active = null;
     this.frameNo = 0;
+    this.facing = 'environment';
 
+    this.hand = new HandPen(this, el.querySelector('#handCanvas'));
     this.bindPointer();
     new ResizeObserver(() => { if (this.mode === 'flat') this.layoutFlat(); }).observe(el);
   }
@@ -293,7 +296,7 @@ export class InfinitePaper {
   async startCamera() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
+        video: { facingMode: { ideal: this.facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
       });
       this.stream = stream;
       this.video.srcObject = stream;
@@ -304,13 +307,43 @@ export class InfinitePaper {
       this.setQuad(this.fallbackQuad());
       this.composite();
       this.setStatus('Looking for paper… point at a blank sheet', 'search');
+      cancelAnimationFrame(this.raf);
       this.loop();
+      if (this.hand.mode !== 'off') this.loadHand();
       return true;
     } catch (e) {
       this.toast('Camera unavailable — using on-screen paper instead.');
       this.startFlat();
       return false;
     }
+  }
+
+  async loadHand() {
+    const ok = await this.hand.load(t => this.toast(t, 1800));
+    if (ok && this.mode === 'camera') this.toast(this.hand.mode === 'point'
+      ? 'Hand writing on: point one finger to write ✍️'
+      : 'Hand writing on: pinch thumb + finger (like holding a pen) to write ✍️', 4000);
+    else if (!ok) this.toast('Hand tracking could not load — you can still draw on the screen.');
+  }
+
+  setHandMode(m) {
+    this.hand.mode = m;
+    if (m === 'off') this.hand.stop();
+    else if (this.mode === 'camera') this.loadHand();
+  }
+
+  async flipCamera() {
+    this.facing = this.facing === 'environment' ? 'user' : 'environment';
+    this.stopCamera();
+    return this.startCamera();
+  }
+
+  handStatus(state) {
+    if (this._handState === state) return;
+    this._handState = state;
+    if (state === 'writing') this.setStatus('Writing…', 'ok');
+    else if (state === 'hover') this.setStatus(this.hand.mode === 'point' ? 'Hand found — point one finger to write' : 'Hand found — pinch to write', 'ok');
+    else this.setStatus(this.locked ? 'Locked in place' : 'Paper found — write with your hand or the screen', 'ok');
   }
 
   startFlat() {
@@ -324,6 +357,7 @@ export class InfinitePaper {
 
   stopCamera() {
     cancelAnimationFrame(this.raf);
+    this.hand.stop();
     if (this.stream) this.stream.getTracks().forEach(t => t.stop());
     this.stream = null;
     this.video.srcObject = null;
@@ -345,7 +379,10 @@ export class InfinitePaper {
 
   loop() {
     this.raf = requestAnimationFrame(() => this.loop());
-    if (this.mode !== 'camera' || this.locked || this.active) return;
+    if (this.mode !== 'camera') return;
+    if (this.Hinv) this.hand.update(performance.now());
+    // keep the page still while a hand is over it or a stroke is in progress
+    if (this.locked || this.active || this.hand.present) return;
     if (++this.frameNo % 2) return;
     const v = this.video, vw = v.videoWidth, vh = v.videoHeight;
     if (!vw) return;
@@ -378,9 +415,38 @@ export class InfinitePaper {
   // ----- drawing -----
   toPage(e) {
     const r = this.el.getBoundingClientRect();
-    const [x, y] = apply(this.Hinv, e.clientX - r.left, e.clientY - r.top);
     const pr = e.pointerType === 'pen' ? Math.max(0.25, (e.pressure || 0.5) * 2) : 1;
+    return this.toPageXY(e.clientX - r.left, e.clientY - r.top, pr);
+  }
+
+  toPageXY(sx, sy, pr = 1) {
+    const [x, y] = apply(this.Hinv, sx, sy);
     return [Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(pr * 100) / 100];
+  }
+
+  // Strokes driven by hand tracking (screen coordinates)
+  beginStroke(sx, sy) {
+    if (this.active || !this.Hinv) return;
+    const erase = this.tool === 'eraser';
+    this.active = { id: 'hand', s: { color: this.color, size: erase ? this.size * 4 : this.size, erase, pts: [this.toPageXY(sx, sy)] } };
+    this.drawStroke(this.ictx, this.active.s);
+    this.composite();
+  }
+  extendStroke(sx, sy) {
+    const a = this.active;
+    if (!a || a.id !== 'hand') return;
+    const p = this.toPageXY(sx, sy), last = a.s.pts[a.s.pts.length - 1];
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 1) return;
+    a.s.pts.push(p);
+    this.drawStroke(this.ictx, a.s, a.s.pts.length - 1);
+    this.composite();
+  }
+  endStroke() {
+    const a = this.active;
+    if (!a || a.id !== 'hand') return;
+    this.active = null;
+    this.strokes.push(a.s);
+    this.savePage();
   }
 
   bindPointer() {
