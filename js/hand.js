@@ -120,7 +120,8 @@ export class HandPen {
       wantDown = ext(8) && curled(12) && curled(16) && curled(20);
       tip = P[8];
     }
-    const sx = this.fx.f(tip[0] * s + ox, now), sy = this.fy.f(tip[1] * s + oy, now);
+    const tx = tip[0] * s + ox;
+    const sx = this.fx.f(this.paper.mirror ? W - tx : tx, now), sy = this.fy.f(tip[1] * s + oy, now);
 
     if (wantDown && !this.down) { this.down = true; this.paper.beginStroke(sx, sy); }
     else if (wantDown && this.down) this.paper.extendStroke(sx, sy);
@@ -161,6 +162,8 @@ export class HandPen {
     const ax = pts[0][0] - pts[9][0], ay = pts[0][1] - pts[9][1], al = Math.hypot(ax, ay) || 1;
     const arm = [pts[0][0] + ax / al * mw * 2, pts[0][1] + ay / al * mw * 2];
 
+    if (this.paper.sheet === 'virtual') return this.virtualOcclusion(pts, sc, arm, img, d, mw, mh, vw, vh, s, ox, oy, W, H);
+
     const hm = document.createElement('canvas'); // region mask
     hm.width = mw; hm.height = mh;
     const hx = hm.getContext('2d');
@@ -189,12 +192,49 @@ export class HandPen {
     }
     m.putImageData(img, 0, 0);
 
-    // composite: full-res video, kept only where the (softened) mask says "hand"
+    this.paint(vw, vh, s, ox, oy, W);
+  }
+
+  // composite: full-res video, kept only where the (softened) mask says "hand"
+  paint(vw, vh, s, ox, oy, W) {
+    const c = this.ctx;
     c.save();
+    if (this.paper.mirror) { c.translate(W, 0); c.scale(-1, 1); }
     c.drawImage(this.paper.video, ox, oy, vw * s, vh * s);
     c.globalCompositeOperation = 'destination-in';
     c.filter = 'blur(2px)';
     c.drawImage(this.mask, ox, oy, vw * s, vh * s);
     c.restore();
+  }
+
+  // No real paper under the hand: build the hand's shape from its skeleton,
+  // then let skin-coloured pixels just around it fill in the true outline.
+  virtualOcclusion(pts, sc, arm, img, d, mw, mh, vw, vh, s, ox, oy, W) {
+    const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+      [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+    const PALM = [0, 1, 2, 5, 9, 13, 17];
+    const shape = (width, palmGrow, armW) => {
+      const cv = document.createElement('canvas'); cv.width = mw; cv.height = mh;
+      const x = cv.getContext('2d');
+      x.fillStyle = x.strokeStyle = '#fff'; x.lineCap = x.lineJoin = 'round';
+      x.lineWidth = width;
+      x.beginPath(); for (const [a, b] of BONES) { x.moveTo(pts[a][0], pts[a][1]); x.lineTo(pts[b][0], pts[b][1]); } x.stroke();
+      x.beginPath(); PALM.forEach((i, k) => k ? x.lineTo(pts[i][0], pts[i][1]) : x.moveTo(pts[i][0], pts[i][1])); x.closePath(); x.fill();
+      x.lineWidth = palmGrow; x.stroke();
+      x.lineWidth = armW; x.beginPath(); x.moveTo(pts[0][0], pts[0][1]); x.lineTo(arm[0], arm[1]); x.stroke();
+      return x.getImageData(0, 0, mw, mh).data;
+    };
+    const core = shape(sc * 0.2, sc * 0.12, sc * 0.75);
+    const band = shape(sc * 0.42, sc * 0.4, sc * 1.25);
+    for (let i = 0, p = 0; i < mw * mh; i++, p += 4) {
+      if (core[p + 3] > 127) { d[p + 3] = 255; continue; }
+      if (!band[p + 3]) { d[p + 3] = 0; continue; }
+      const r = d[p], g = d[p + 1], b = d[p + 2];
+      const cr = 128 + 0.5 * r - 0.4187 * g - 0.0813 * b;
+      const cb = 128 - 0.1687 * r - 0.3313 * g + 0.5 * b;
+      d[p + 3] = cr > 133 && cr < 182 && cb > 72 && cb < 135 ? 255 : 0;
+    }
+    this.mctx.putImageData(img, 0, 0);
+    this.paint(vw, vh, s, ox, oy, W);
   }
 }

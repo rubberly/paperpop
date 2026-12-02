@@ -165,10 +165,15 @@ export class InfinitePaper {
     this.active = null;
     this.frameNo = 0;
     this.facing = 'environment';
+    this.sheet = 'virtual'; // 'virtual' = built-in blank sheet, 'real' = track a real sheet of paper
+    this.mirror = false;
 
     this.hand = new HandPen(this, el.querySelector('#handCanvas'));
     this.bindPointer();
-    new ResizeObserver(() => { if (this.mode === 'flat') this.layoutFlat(); }).observe(el);
+    new ResizeObserver(() => {
+      if (this.mode === 'flat') this.layoutFlat();
+      else if (this.mode === 'camera' && this.sheet === 'virtual') this.setQuad(this.virtualQuad());
+    }).observe(el);
   }
 
   async init() {
@@ -238,7 +243,7 @@ export class InfinitePaper {
   composite() {
     const x = this.pctx;
     x.clearRect(0, 0, PW, PH);
-    const flat = this.mode !== 'camera';
+    const flat = this.mode !== 'camera' || this.sheet === 'virtual';
     if (flat) { x.fillStyle = '#fbf8f1'; x.fillRect(0, 0, PW, PH); }
     const a = flat ? 0.28 : 0.45;
     x.save();
@@ -286,6 +291,33 @@ export class InfinitePaper {
     this.setQuad([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
   }
 
+  // The built-in sheet: a page lying on the table in front of the camera.
+  virtualQuad() {
+    const W = this.el.clientWidth, Hh = this.el.clientHeight;
+    let h = Hh * 0.86, w = h * PW / PH * 1.06;
+    if (w > W * 0.92) { w = W * 0.92; h = w * PH / PW / 1.06; }
+    const cx = W / 2, top = (Hh - h) / 2 + h * 0.02, bot = top + h;
+    const tw = w * 0.84; // far edge looks narrower
+    return [[cx - tw / 2, top], [cx + tw / 2, top], [cx + w / 2, bot], [cx - w / 2, bot]];
+  }
+
+  setSheet(m) {
+    this.sheet = m;
+    this.el.classList.toggle('virtual', m === 'virtual');
+    if (this.mode === 'camera') {
+      if (m === 'virtual') {
+        this.setLocked(false);
+        this.setQuad(this.virtualQuad());
+        this._handState = undefined; this.handStatus(null);
+      } else {
+        this.lost = 0; this.tracking = false;
+        this.setQuad(this.fallbackQuad());
+        this.setStatus('Looking for paper… point at a blank sheet', 'search');
+      }
+    }
+    this.composite();
+  }
+
   fallbackQuad() {
     const W = this.el.clientWidth, Hh = this.el.clientHeight;
     const h = Hh * 0.72, w = h * PW / PH;
@@ -303,10 +335,13 @@ export class InfinitePaper {
       await this.video.play();
       this.mode = 'camera';
       this.el.classList.add('camera'); this.el.classList.remove('flat');
+      // selfie / laptop cameras are mirrored so moving right moves right
+      const fm = stream.getVideoTracks()[0].getSettings().facingMode;
+      this.mirror = fm ? fm === 'user' : (this.facing === 'user' || !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
+      this.el.classList.toggle('mirror', this.mirror);
       this.locked = false;
-      this.setQuad(this.fallbackQuad());
-      this.composite();
-      this.setStatus('Looking for paper… point at a blank sheet', 'search');
+      this._handState = undefined;
+      this.setSheet(this.sheet);
       cancelAnimationFrame(this.raf);
       this.loop();
       if (this.hand.mode !== 'off') this.loadHand();
@@ -343,6 +378,7 @@ export class InfinitePaper {
     this._handState = state;
     if (state === 'writing') this.setStatus('Writing…', 'ok');
     else if (state === 'hover') this.setStatus(this.hand.mode === 'point' ? 'Hand found — point one finger to write' : 'Hand found — pinch to write', 'ok');
+    else if (this.sheet === 'virtual') this.setStatus(this.hand.mode === 'off' ? 'Draw on the sheet with your finger' : 'Hold your hand over the sheet, then pinch to write', '');
     else this.setStatus(this.locked ? 'Locked in place' : 'Paper found — write with your hand or the screen', 'ok');
   }
 
@@ -381,6 +417,7 @@ export class InfinitePaper {
     this.raf = requestAnimationFrame(() => this.loop());
     if (this.mode !== 'camera') return;
     if (this.Hinv) this.hand.update(performance.now());
+    if (this.sheet === 'virtual') return; // the built-in sheet never moves
     // keep the page still while a hand is over it or a stroke is in progress
     if (this.locked || this.active || this.hand.present) return;
     if (++this.frameNo % 2) return;
@@ -401,7 +438,8 @@ export class InfinitePaper {
     const W = this.el.clientWidth, Hh = this.el.clientHeight;
     const s = Math.max(W / vw, Hh / vh), ox = (W - vw * s) / 2, oy = (Hh - vh * s) / 2;
     const k = vw / sw;
-    const q = found.map(([x, y]) => [x * k * s + ox, y * k * s + oy]);
+    let q = found.map(([x, y]) => [x * k * s + ox, y * k * s + oy]);
+    if (this.mirror) { q = q.map(([x, y]) => [W - x, y]); q = [q[1], q[0], q[3], q[2]]; }
     if (this.lost >= 12 || !this.tracking) this.setStatus('Paper found — draw on your screen ✍️', 'ok');
     this.lost = 0; this.tracking = true;
     this.el.classList.add('tracking');

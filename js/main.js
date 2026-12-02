@@ -227,6 +227,24 @@ paperView.addEventListener('pagechange', e => {
 
 $('#paperCam').addEventListener('click', async () => {
   $('#paperIntro').hidden = true;
+  applySheet('virtual');
+  const ok = await paper.startCamera();
+  $('#switchMode').textContent = ok ? 'Draw on screen' : 'Use camera';
+});
+function applySheet(m) {
+  paper.setSheet(m);
+  $('#sheetMode').value = m;
+  $('#lockBtn').hidden = m === 'virtual';
+  try { localStorage.setItem('paperpop.sheet', m); } catch (err) { /* ignore */ }
+}
+try { applySheet(localStorage.getItem('paperpop.sheet') || 'virtual'); } catch (err) { applySheet('virtual'); }
+$('#sheetMode').addEventListener('change', async e => {
+  applySheet(e.target.value);
+  if (paper.mode !== 'camera') { $('#paperIntro').hidden = true; const ok = await paper.startCamera(); $('#switchMode').textContent = ok ? 'Draw on screen' : 'Use camera'; }
+});
+$('#paperReal').addEventListener('click', async () => {
+  $('#paperIntro').hidden = true;
+  applySheet('real');
   const ok = await paper.startCamera();
   $('#switchMode').textContent = ok ? 'Draw on screen' : 'Use camera';
 });
