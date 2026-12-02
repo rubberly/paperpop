@@ -1,6 +1,6 @@
 // Network-first service worker so the app opens offline after the first visit.
-const CACHE = 'paperpop-v4';
-const CORE = ['./', 'index.html', 'style.css?v=4', 'js/main.js?v=4', 'js/hand.js', 'js/db.js', 'js/cutout.js', 'js/viewer.js', 'js/paper.js', 'icon.svg', 'icon-192.png', 'manifest.webmanifest'];
+const CACHE = 'paperpop-v5';
+const CORE = ['./', 'index.html', 'style.css?v=5', 'js/main.js?v=5', 'js/hand.js', 'js/db.js', 'js/cutout.js', 'js/viewer.js', 'js/paper.js', 'icon.svg', 'icon-192.png', 'manifest.webmanifest'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
 });
@@ -20,7 +20,8 @@ self.addEventListener('fetch', e => {
     })));
     return;
   }
-  e.respondWith(fetch(req).then(res => {
+  // always revalidate our own files so a new release never mixes with stale modules
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
     const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); return res;
   }).catch(() => caches.match(req).then(hit => hit || caches.match('index.html'))));
 });

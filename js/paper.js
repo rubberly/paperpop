@@ -177,6 +177,19 @@ export class InfinitePaper {
   }
 
   async init() {
+    if (this.hand.mode !== 'off') this.hand.load();
+    if (/[?&]debug=1/.test(location.search) && !this.dbgEl) {
+      this.dbgEl = document.createElement('pre');
+      this.dbgEl.style.cssText = 'position:absolute;left:8px;bottom:8px;margin:0;padding:6px 8px;background:rgba(0,0,0,.7);color:#9f9;font:11px/1.3 monospace;border-radius:6px;pointer-events:none;z-index:5;max-width:90%;white-space:pre-wrap';
+      this.el.appendChild(this.dbgEl);
+      setInterval(() => {
+        const h = this.hand, d = h.dbg, v = this.video;
+        this.dbgEl.textContent = `hand=${h.mode} model=${h.landmarker ? 'ready' : (h.loading ? 'loading' : 'none')} ${d.delegate}\n` +
+          `detect ${d.fps}/s found=${d.found} present=${h.present} down=${h.down}\n` +
+          `video ${v.videoWidth}x${v.videoHeight} rs=${v.readyState} mirror=${this.mirror} sheet=${this.sheet}\n` +
+          `canvas ${h.canvas.width}x${h.canvas.height} W=${h.W} H=${h.H}` + (d.err ? `\nerr: ${d.err}` : '');
+      }, 300);
+    }
     const meta = await db.get('meta', 'paper');
     if (meta) { this.n = meta.n || 1; this.maxPage = meta.maxPage || 1; this.bg = meta.bg || 'blank'; }
     await this.loadPage(this.n);

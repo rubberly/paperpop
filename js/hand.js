@@ -32,7 +32,9 @@ export class HandPen {
     this.loading = null;
     this.present = false;
     this.down = false;
-    this.lastVT = -1;
+    this.lastDetect = 0;
+    this.errors = 0;
+    this.dbg = { fps: 0, frames: 0, t0: 0, delegate: '-', err: '', found: false };
     this.lastTs = 0;
     this.lost = 0;
     this.downVotes = 0; this.upVotes = 0;
@@ -59,15 +61,40 @@ export class HandPen {
       this.loading = (async () => {
         onStatus && onStatus('Loading hand tracking…');
         const { FilesetResolver, HandLandmarker } = await import(MP + '/vision_bundle.mjs');
-        const files = await FilesetResolver.forVisionTasks(MP + '/wasm');
-        const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 1,
-          minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.55 });
-        try { this.landmarker = await HandLandmarker.createFromOptions(files, opts('GPU')); }
-        catch (e) { this.landmarker = await HandLandmarker.createFromOptions(files, opts('CPU')); }
+        this.files = await FilesetResolver.forVisionTasks(MP + '/wasm');
+        this.HL = HandLandmarker;
+        try { await this.create('GPU'); }
+        catch (e) { this.dbg.err = 'GPU: ' + e.message; await this.create('CPU'); }
         return true;
-      })().catch(() => { this.loading = null; return false; });
+      })().catch(e => { this.dbg.err = 'load: ' + (e && e.message); this.loading = null; return false; });
     }
     return this.loading;
+  }
+
+  async create(delegate) {
+    const old = this.landmarker;
+    this.landmarker = null;
+    try { old && old.close(); } catch (e) { /* ignore */ }
+    this.landmarker = await this.HL.createFromOptions(this.files, {
+      baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numHands: 1,
+      minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+    });
+    this.delegate = delegate;
+    this.dbg.delegate = delegate;
+    this.errors = 0;
+    this.lastTs = 0;
+  }
+
+  // If the tracker keeps failing (some phones' GPUs), rebuild it on the CPU.
+  async recover(e) {
+    this.dbg.err = String(e && e.message || e).slice(0, 120);
+    if (this.recovering) return;
+    this.recovering = true;
+    try {
+      await this.create('CPU');
+      this.paper.toast('Switched hand tracking to compatibility mode');
+    } catch (err) { this.dbg.err = 'CPU: ' + err.message; }
+    this.recovering = false;
   }
 
   clear() { this.ctx.clearRect(0, 0, this.W, this.H); }
@@ -88,12 +115,17 @@ export class HandPen {
   // Called every animation frame while the camera runs.
   update(now) {
     const v = this.paper.video;
-    if (this.mode === 'off' || !this.landmarker || !v.videoWidth) { if (this.present) this.stop(); return; }
-    if (v.currentTime === this.lastVT) { this.draw(); return; }   // no new camera frame: just redraw
-    this.lastVT = v.currentTime;
-    const ts = Math.max(now, this.lastTs + 1); this.lastTs = ts; // MediaPipe needs increasing timestamps
+    if (this.mode === 'off' || !this.landmarker || this.recovering || !v.videoWidth || v.readyState < 2) { if (this.present) this.stop(); return; }
+    // ~40 detections/sec max (some phones never advance video.currentTime, so don't rely on it)
+    if (now - this.lastDetect < 24) { this.draw(); return; }
+    this.lastDetect = now;
+    const ts = Math.max(Math.round(now), this.lastTs + 1); this.lastTs = ts; // MediaPipe needs increasing timestamps
     let res;
-    try { res = this.landmarker.detectForVideo(v, ts); } catch (e) { return; }
+    try { res = this.landmarker.detectForVideo(v, ts); this.errors = 0; }
+    catch (e) { if (++this.errors >= 3) this.recover(e); return; }
+    const d = this.dbg; d.frames++;
+    if (now - d.t0 > 1000) { d.fps = Math.round(d.frames * 1000 / (now - d.t0)); d.frames = 0; d.t0 = now; }
+    d.found = !!(res && res.landmarks && res.landmarks.length);
     const lm = res && res.landmarks && res.landmarks[0];
     const world = res && res.worldLandmarks && res.worldLandmarks[0];
 
