@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: paperpop
+    runtime: static
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(self), xr-spatial-tracking=(self)
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
